@@ -1,0 +1,286 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add your FortiGate",
+        "description": "Network Monitor reads your FortiGate over its local REST API and never changes it. Create a REST API admin on the FortiGate with a read-only admin profile, set this Home Assistant's address as its only trusted host, and paste its API key here.",
+        "data": {
+          "host": "Address",
+          "port": "HTTPS port",
+          "api_key": "API key",
+          "verify_ssl": "The FortiGate has a certificate from a trusted authority",
+          "vdom": "VDOM"
+        },
+        "data_description": {
+          "host": "The IP address or name of the FortiGate, as you open it in your browser.",
+          "port": "The port of the FortiGate's admin pages; 443 unless you changed it.",
+          "api_key": "Shown once when you create the REST API admin.",
+          "verify_ssl": "Leave this off for the FortiGate's own certificate: then you check its fingerprint in the next step and it is pinned.",
+          "vdom": "Leave root unless you use several virtual domains."
+        }
+      },
+      "certificate": {
+        "title": "Trust this certificate?",
+        "description": "The FortiGate shows a certificate with this SHA-256 fingerprint:\n\n`{fingerprint}`\n\nCompare it with the certificate the FortiGate uses for its admin pages (in the FortiGate: System > Certificates, or in your browser when you open the FortiGate). From now on Network Monitor only talks to the FortiGate while it shows this same certificate.",
+        "data": {
+          "trust": "I checked it: trust this certificate"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Connect {title} again",
+        "description": "The FortiGate refused the API key, or it shows another certificate. Paste a new API key, or leave it empty to keep the current one.\n\nNew certificate fingerprint: `{fingerprint}`",
+        "data": {
+          "api_key": "API key",
+          "trust": "Trust the new certificate"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "Another address, port or way to check the certificate. The API key stays.",
+        "data": {
+          "host": "Address",
+          "port": "HTTPS port",
+          "verify_ssl": "The FortiGate has a certificate from a trusted authority",
+          "vdom": "VDOM"
+        }
+      },
+      "reconfigure_certificate": {
+        "title": "Trust this certificate?",
+        "description": "The FortiGate shows a certificate with this SHA-256 fingerprint:\n\n`{fingerprint}`",
+        "data": {
+          "trust": "I checked it: trust this certificate"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The FortiGate cannot be reached at this address and port.",
+      "invalid_auth": "The FortiGate refused the API key. Check the key, and that this Home Assistant's address is a trusted host of the REST API admin.",
+      "no_permission": "The API key works, but its admin profile may not read the system status. Give the profile read access.",
+      "certificate": "The certificate could not be checked. Turn off the trusted-authority option to pin the FortiGate's own certificate.",
+      "not_trusted": "Tick the box once you have checked the fingerprint.",
+      "not_fortigate": "This does not answer like a FortiGate.",
+      "other_fortigate": "This is another FortiGate (another serial number).",
+      "unknown": "Something unexpected went wrong; see the log."
+    },
+    "abort": {
+      "already_configured": "This FortiGate is already added.",
+      "reauth_successful": "The FortiGate is connected again.",
+      "reconfigure_successful": "The connection was changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Network Monitor options",
+        "data": {
+          "scan_interval": "Read the internet and the load every"
+        },
+        "data_description": {
+          "scan_interval": "Devices are read every minute, firmware and licenses every six hours."
+        },
+        "sections": {
+          "notifications": {
+            "name": "Push messages",
+            "description": "Messages go only to the phones you choose here.",
+            "data": {
+              "notify_devices": "Phones",
+              "notify_new_device": "A new device joins the network",
+              "notify_internet": "The internet is back after an outage",
+              "notify_firmware": "A new FortiOS patch is available",
+              "license_days": "Days before a license ends (0 = no message)",
+              "notify_open_path": "Page to open when you tap a message"
+            },
+            "data_description": {
+              "notify_open_path": "For example /lovelace/network. Empty opens Home Assistant."
+            }
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "download": {
+        "name": "Download"
+      },
+      "upload": {
+        "name": "Upload"
+      },
+      "latency": {
+        "name": "Latency"
+      },
+      "jitter": {
+        "name": "Jitter"
+      },
+      "packet_loss": {
+        "name": "Packet loss"
+      },
+      "devices_online": {
+        "name": "Devices online",
+        "unit_of_measurement": "devices"
+      },
+      "new_devices": {
+        "name": "New devices",
+        "unit_of_measurement": "devices"
+      },
+      "last_outage": {
+        "name": "Last outage"
+      },
+      "license_expiry": {
+        "name": "Next license end"
+      },
+      "cpu": {
+        "name": "CPU"
+      },
+      "memory": {
+        "name": "Memory"
+      },
+      "sessions": {
+        "name": "Sessions"
+      },
+      "ports_up": {
+        "name": "Ports in use",
+        "unit_of_measurement": "ports"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      },
+      "switch_connected": {
+        "name": "Connected"
+      },
+      "online": {
+        "name": "Online"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The FortiGate refused the API key."
+    },
+    "certificate_changed": {
+      "message": "The FortiGate shows another certificate than the one you trusted."
+    },
+    "unreachable": {
+      "message": "The FortiGate cannot be reached."
+    },
+    "entry_not_found": {
+      "message": "There is no loaded Network Monitor with this entry ID."
+    },
+    "not_loaded": {
+      "message": "Network Monitor is not set up, or not loaded."
+    },
+    "bad_mac": {
+      "message": "This is not a MAC address."
+    },
+    "too_many": {
+      "message": "You can follow at most {max} devices."
+    }
+  },
+  "services": {
+    "get_overview": {
+      "name": "Get overview",
+      "description": "Everything the card shows: internet, load, firmware, networks, devices and switch ports.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        }
+      }
+    },
+    "set_known": {
+      "name": "Mark device as known",
+      "description": "A known device is no longer shown as new. Set known to off to show it as new again (without a push).",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "The device's MAC address."
+        },
+        "known": {
+          "name": "Known",
+          "description": "Off shows the device as new again."
+        }
+      }
+    },
+    "mark_all_known": {
+      "name": "Mark all new devices as known",
+      "description": "Every device that is now shown as new becomes known.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        }
+      }
+    },
+    "set_name": {
+      "name": "Name a device",
+      "description": "Your own name for a device, kept in Home Assistant. An empty name brings back the name the FortiGate knows.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "The device's MAC address."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Your name for it; empty takes it away."
+        }
+      }
+    },
+    "follow": {
+      "name": "Follow a device",
+      "description": "The device gets its own online sensor.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "The device's MAC address."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The name of its sensor; by default the name the card shows."
+        }
+      }
+    },
+    "unfollow": {
+      "name": "Stop following a device",
+      "description": "Removes the device's online sensor.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Only needed with more than one FortiGate."
+        },
+        "mac": {
+          "name": "MAC address",
+          "description": "The device's MAC address."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Refresh",
+      "description": "Read the FortiGate now.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Empty reads every FortiGate."
+        }
+      }
+    }
+  }
+}

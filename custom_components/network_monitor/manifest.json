@@ -1,0 +1,21 @@
+{
+  "domain": "network_monitor",
+  "name": "Network Monitor",
+  "after_dependencies": [
+    "frontend",
+    "mobile_app"
+  ],
+  "codeowners": [
+    "@MrTypicalR"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/MrTypicalR/ha-network-monitor",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/MrTypicalR/ha-network-monitor/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

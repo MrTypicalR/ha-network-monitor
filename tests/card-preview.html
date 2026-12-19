@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Network Monitor card preview (made-up data)</title>
+<style>
+  body { font-family: Roboto, system-ui, sans-serif; margin: 0; padding: 16px; background: var(--primary-background-color);
+    --primary-background-color: #f4f4f4; --card-background-color: #fff; --primary-text-color: #1c1c1c; --secondary-text-color: #6b6b6b;
+    --divider-color: #e0e0e0; --primary-color: #03a9f4; --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437;
+    --disabled-text-color: #9e9e9e; color: var(--primary-text-color); }
+  body.dark { --primary-background-color: #111; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b; --divider-color: #333; }
+  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .cards { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 360px); gap: 16px; align-items: start; }
+  #log { font: 12px monospace; white-space: pre-wrap; color: var(--secondary-text-color); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="lang">nl / en</button><button id="dark">light / dark</button><button id="down">internet down / up</button>
+  <button id="fw">firmware update</button><button id="empty">no switch</button>
+</div>
+<div class="cards"><div id="a"></div><div id="b"></div></div>
+<div id="log"></div>
+<script>
+  customElements.define('ha-card', class extends HTMLElement {});
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  const row = (o) => ({ own_name: null, hostname: null, ip: null, vendor: null, type: null, family: null, os: null, network: 'lan',
+    network_label: 'Thuis', online: true, last_seen: iso(30000), since: iso(3600000), switch: null, port: null, vlan: null,
+    reserved: false, private: false, known: true, new: false, first_seen: iso(86400000 * 20), followed: false, ...o });
+  const state = { down: false, fw: false, noSwitch: false, lang: 'nl' };
+  let devices = [
+    row({ mac: 'de:ad:be:ef:00:01', name: 'Unknown-Android', hostname: 'Unknown-Android', ip: '192.0.2.77', vendor: 'Samsung',
+      family: 'Galaxy', type: 'Mobile', private: true, known: false, new: true, network: 'guest', network_label: 'Gasten' }),
+    row({ mac: '00:11:22:33:44:01', name: 'Werklaptop', own_name: 'Werklaptop', hostname: 'LAPTOP-1234', ip: '192.0.2.10',
+      vendor: 'Dell', type: 'Computer', os: 'Windows 11', switch: 'S124FTEST0000001', port: 'port3' }),
+    row({ mac: '00:11:22:33:44:02', name: 'PS5-Test', hostname: 'PS5-Test', ip: '192.0.2.20', vendor: 'Sony', type: 'Gaming Console',
+      online: false, last_seen: iso(7200000), followed: true, switch: 'S124FTEST0000001', port: 'port5', reserved: true }),
+    row({ mac: '00:11:22:33:44:03', name: 'printer', hostname: 'printer', ip: '192.0.2.30', vendor: 'HP', type: 'Printer',
+      network: 'iot', network_label: 'IoT', reserved: true }),
+    row({ mac: '00:11:22:33:44:04', name: 'homeassistant', hostname: 'homeassistant', ip: '192.0.2.40', vendor: 'Raspberry Pi',
+      type: 'Server', os: 'Linux', switch: 'S124FTEST0000001', port: 'port1', reserved: true }),
+    ...Array.from({ length: 14 }, (_, i) => row({ mac: `00:11:22:33:45:${String(10 + i).padStart(2, '0')}`, name: `iot-plug-${i + 1}`,
+      hostname: `iot-plug-${i + 1}`, ip: `192.0.2.${100 + i}`, vendor: 'Espressif', type: 'IoT', network: 'iot', network_label: 'IoT',
+      online: i % 4 !== 0, last_seen: iso(i % 4 ? 20000 : 86400000 * 2) })),
+  ];
+  function overview() {
+    const ports = Array.from({ length: 28 }, (_, i) => {
+      const name = `port${i + 1}`;
+      const up = [1, 2, 3, 5, 8, 12, 24, 25].includes(i + 1);
+      return { name, up, speed: up ? (i + 1 === 25 ? 10000 : 1000) : null, duplex: up ? 'full' : null, vlan: i + 1 === 25 ? 'fortilink' : 'lan',
+        uplink: i + 1 === 25, poe: false, power: null, errors: 0,
+        devices: devices.filter((d) => d.port === name).map((d) => ({ mac: d.mac, name: d.name, online: d.online })) };
+    });
+    const nets = {};
+    for (const d of devices) {
+      const n = nets[d.network] ||= { name: d.network, label: d.network_label, role: 'lan', vlan: null, online: 0, total: 0 };
+      n.total += 1; n.online += d.online ? 1 : 0;
+    }
+    return {
+      entry_id: 'TEST', title: 'FGT-Test', ready: true, updated: new Date().toISOString(), devices_read: true,
+      hostname: 'FGT-Test', model: 'FortiGate 40F', version: '7.6.6',
+      firmware: { installed: '7.6.6', latest: state.fw ? '7.6.7' : '7.6.6', newest: state.fw ? '7.6.7' : '7.6.6', checked: true,
+        release_notes: 'https://docs.fortinet.com/document/fortigate/7.6.7/fortios-release-notes' },
+      internet: state.down ? { up: false, checked_by: 'link', down_since: iso(240000) }
+        : { up: true, checked_by: 'health_check', latency: 6.4, jitter: 0.4, loss: 0, down_since: null },
+      download: state.down ? 0 : 23.47, upload: state.down ? 0 : 3.2, cpu: 4, memory: 57, sessions: 312,
+      last_outage: { start: iso(86400000 + 3600000), end: iso(86400000 + 2880000), seconds: 720 },
+      networks: Object.values(nets), devices: [...devices].sort((a, b) => (a.new === b.new ? (a.online === b.online ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.online ? -1 : 1) : a.new ? -1 : 1)),
+      online: devices.filter((d) => d.online).length, new: devices.filter((d) => d.new).length,
+      followed: devices.filter((d) => d.followed).length, followed_max: 25,
+      switches: state.noSwitch ? [] : [{ id: 'S124FTEST0000001', serial: 'S124FTEST0000001', model: 'S124FN', version: 'S124FN-v7.6.2-build1050 (GA)',
+        connected: true, status: 'Connected', ports_up: ports.filter((p) => p.up).length, ports }],
+    };
+  }
+  const log = (text) => { document.getElementById('log').textContent = `${text}\n${document.getElementById('log').textContent}`.slice(0, 2000); };
+  function makeHass() {
+    return {
+      language: state.lang, locale: { language: state.lang }, services: { network_monitor: {} },
+      async callWS(msg) {
+        log(`callWS ${msg.service} ${JSON.stringify(msg.service_data)}`);
+        if (msg.service === 'get_overview') return { response: overview() };
+        if (msg.service === 'mark_all_known') {
+          const n = devices.filter((d) => d.new).length;
+          devices = devices.map((d) => ({ ...d, new: false, known: true }));
+          return { response: { marked: n } };
+        }
+        return {};
+      },
+      async callService(domain, service, data) {
+        log(`callService ${domain}.${service} ${JSON.stringify(data)}`);
+        devices = devices.map((d) => {
+          if (d.mac !== data.mac) return d;
+          if (service === 'set_known') return { ...d, new: !data.known, known: data.known };
+          if (service === 'follow') return { ...d, followed: true };
+          if (service === 'unfollow') return { ...d, followed: false };
+          if (service === 'set_name') return { ...d, own_name: data.name || null, name: data.name || d.hostname || d.mac };
+          return d;
+        });
+      },
+    };
+  }
+  addEventListener('hass-notification', (e) => log(`toast: ${e.detail.message}`));
+  const script = document.createElement('script');
+  script.src = '../custom_components/network_monitor/frontend/network-monitor-card.js';
+  script.onload = () => {
+    const a = document.createElement('network-monitor-card');
+    a.setConfig({ max_items: 8 });
+    document.getElementById('a').appendChild(a);
+    const b = document.createElement('network-monitor-card');
+    b.setConfig({ title: '', filter: 'all', show_switch: false, max_items: 4 });
+    document.getElementById('b').appendChild(b);
+    const cards = [a, b];
+    const push = () => cards.forEach((card) => { card.hass = makeHass(); card._load(); });
+    cards.forEach((card) => { card.hass = makeHass(); });
+    document.getElementById('lang').onclick = () => { state.lang = state.lang === 'nl' ? 'en' : 'nl'; push(); };
+    document.getElementById('dark').onclick = () => document.body.classList.toggle('dark');
+    document.getElementById('down').onclick = () => { state.down = !state.down; push(); };
+    document.getElementById('fw').onclick = () => { state.fw = !state.fw; push(); };
+    document.getElementById('empty').onclick = () => { state.noSwitch = !state.noSwitch; push(); };
+  };
+  document.body.appendChild(script);
+</script>
+</body>
+</html>

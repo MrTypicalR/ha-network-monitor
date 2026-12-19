@@ -1,0 +1,286 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Je FortiGate toevoegen",
+        "description": "Network Monitor leest je FortiGate via de lokale REST API en verandert er nooit iets aan. Maak op de FortiGate een REST API-beheerder met een alleen-lezen beheerprofiel, zet het adres van deze Home Assistant als enige vertrouwde host, en plak hier de API-sleutel.",
+        "data": {
+          "host": "Adres",
+          "port": "HTTPS-poort",
+          "api_key": "API-sleutel",
+          "verify_ssl": "De FortiGate heeft een certificaat van een vertrouwde uitgever",
+          "vdom": "VDOM"
+        },
+        "data_description": {
+          "host": "Het IP-adres of de naam van de FortiGate, zoals je hem in je browser opent.",
+          "port": "De poort van de beheerpagina's; 443, tenzij je die hebt veranderd.",
+          "api_key": "Je ziet hem één keer, als je de REST API-beheerder aanmaakt.",
+          "verify_ssl": "Laat dit uit bij het eigen certificaat van de FortiGate: dan controleer je in de volgende stap de vingerafdruk en wordt het certificaat vastgezet.",
+          "vdom": "Laat root staan, tenzij je meerdere virtuele domeinen gebruikt."
+        }
+      },
+      "certificate": {
+        "title": "Dit certificaat vertrouwen?",
+        "description": "De FortiGate laat een certificaat zien met deze SHA-256-vingerafdruk:\n\n`{fingerprint}`\n\nVergelijk hem met het certificaat van de beheerpagina's (in de FortiGate bij System > Certificates, of in je browser als je de FortiGate opent). Vanaf nu praat Network Monitor alleen met de FortiGate zolang hij precies dit certificaat laat zien.",
+        "data": {
+          "trust": "Gecontroleerd: dit certificaat vertrouwen"
+        }
+      },
+      "reauth_confirm": {
+        "title": "{title} opnieuw verbinden",
+        "description": "De FortiGate weigert de API-sleutel, of laat een ander certificaat zien. Plak een nieuwe API-sleutel, of laat het veld leeg om de huidige te houden.\n\nVingerafdruk van het nieuwe certificaat: `{fingerprint}`",
+        "data": {
+          "api_key": "API-sleutel",
+          "trust": "Het nieuwe certificaat vertrouwen"
+        }
+      },
+      "reconfigure": {
+        "title": "Verbinding wijzigen",
+        "description": "Een ander adres, een andere poort of een andere controle van het certificaat. De API-sleutel blijft.",
+        "data": {
+          "host": "Adres",
+          "port": "HTTPS-poort",
+          "verify_ssl": "De FortiGate heeft een certificaat van een vertrouwde uitgever",
+          "vdom": "VDOM"
+        }
+      },
+      "reconfigure_certificate": {
+        "title": "Dit certificaat vertrouwen?",
+        "description": "De FortiGate laat een certificaat zien met deze SHA-256-vingerafdruk:\n\n`{fingerprint}`",
+        "data": {
+          "trust": "Gecontroleerd: dit certificaat vertrouwen"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "De FortiGate is op dit adres en deze poort niet bereikbaar.",
+      "invalid_auth": "De FortiGate weigert de API-sleutel. Controleer de sleutel, en of het adres van deze Home Assistant een vertrouwde host van de REST API-beheerder is.",
+      "no_permission": "De API-sleutel werkt, maar het beheerprofiel mag de systeemstatus niet lezen. Geef het profiel leesrechten.",
+      "certificate": "Het certificaat kon niet worden gecontroleerd. Zet de optie voor een vertrouwde uitgever uit om het eigen certificaat van de FortiGate vast te zetten.",
+      "not_trusted": "Vink het vakje aan als je de vingerafdruk hebt gecontroleerd.",
+      "not_fortigate": "Dit antwoordt niet als een FortiGate.",
+      "other_fortigate": "Dit is een andere FortiGate (ander serienummer).",
+      "unknown": "Er ging iets onverwachts mis; kijk in het logboek."
+    },
+    "abort": {
+      "already_configured": "Deze FortiGate is al toegevoegd.",
+      "reauth_successful": "De FortiGate is weer verbonden.",
+      "reconfigure_successful": "De verbinding is gewijzigd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties van Network Monitor",
+        "data": {
+          "scan_interval": "Internet en belasting lezen elke"
+        },
+        "data_description": {
+          "scan_interval": "Apparaten worden elke minuut gelezen, firmware en licenties elke zes uur."
+        },
+        "sections": {
+          "notifications": {
+            "name": "Pushmeldingen",
+            "description": "Meldingen gaan alleen naar de telefoons die je hier kiest.",
+            "data": {
+              "notify_devices": "Telefoons",
+              "notify_new_device": "Er komt een nieuw apparaat op het netwerk",
+              "notify_internet": "Het internet is terug na een storing",
+              "notify_firmware": "Er is een nieuwe FortiOS-patch",
+              "license_days": "Dagen voordat een licentie afloopt (0 = geen melding)",
+              "notify_open_path": "Pagina die opent als je op een melding tikt"
+            },
+            "data_description": {
+              "notify_open_path": "Bijvoorbeeld /lovelace/netwerk. Leeg opent Home Assistant."
+            }
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "download": {
+        "name": "Download"
+      },
+      "upload": {
+        "name": "Upload"
+      },
+      "latency": {
+        "name": "Vertraging"
+      },
+      "jitter": {
+        "name": "Jitter"
+      },
+      "packet_loss": {
+        "name": "Pakketverlies"
+      },
+      "devices_online": {
+        "name": "Apparaten online",
+        "unit_of_measurement": "apparaten"
+      },
+      "new_devices": {
+        "name": "Nieuwe apparaten",
+        "unit_of_measurement": "apparaten"
+      },
+      "last_outage": {
+        "name": "Laatste storing"
+      },
+      "license_expiry": {
+        "name": "Eerstvolgende licentie-einde"
+      },
+      "cpu": {
+        "name": "CPU"
+      },
+      "memory": {
+        "name": "Geheugen"
+      },
+      "sessions": {
+        "name": "Sessies"
+      },
+      "ports_up": {
+        "name": "Poorten in gebruik",
+        "unit_of_measurement": "poorten"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      },
+      "switch_connected": {
+        "name": "Verbonden"
+      },
+      "online": {
+        "name": "Online"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "De FortiGate weigert de API-sleutel."
+    },
+    "certificate_changed": {
+      "message": "De FortiGate laat een ander certificaat zien dan het certificaat dat je vertrouwde."
+    },
+    "unreachable": {
+      "message": "De FortiGate is niet bereikbaar."
+    },
+    "entry_not_found": {
+      "message": "Er is geen geladen Network Monitor met dit item-ID."
+    },
+    "not_loaded": {
+      "message": "Network Monitor is niet ingesteld, of niet geladen."
+    },
+    "bad_mac": {
+      "message": "Dit is geen MAC-adres."
+    },
+    "too_many": {
+      "message": "Je kunt maximaal {max} apparaten volgen."
+    }
+  },
+  "services": {
+    "get_overview": {
+      "name": "Overzicht ophalen",
+      "description": "Alles wat de kaart laat zien: internet, belasting, firmware, netwerken, apparaten en switchpoorten.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        }
+      }
+    },
+    "set_known": {
+      "name": "Apparaat als bekend markeren",
+      "description": "Een bekend apparaat staat niet meer als nieuw. Zet Bekend uit om het weer als nieuw te tonen (zonder pushmelding).",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        },
+        "mac": {
+          "name": "MAC-adres",
+          "description": "Het MAC-adres van het apparaat."
+        },
+        "known": {
+          "name": "Bekend",
+          "description": "Uit toont het apparaat weer als nieuw."
+        }
+      }
+    },
+    "mark_all_known": {
+      "name": "Alle nieuwe apparaten als bekend markeren",
+      "description": "Elk apparaat dat nu als nieuw staat, wordt bekend.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        }
+      }
+    },
+    "set_name": {
+      "name": "Apparaat een naam geven",
+      "description": "Je eigen naam voor een apparaat, bewaard in Home Assistant. Een lege naam zet de naam terug die de FortiGate kent.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        },
+        "mac": {
+          "name": "MAC-adres",
+          "description": "Het MAC-adres van het apparaat."
+        },
+        "name": {
+          "name": "Naam",
+          "description": "Jouw naam ervoor; leeg haalt hem weg."
+        }
+      }
+    },
+    "follow": {
+      "name": "Apparaat volgen",
+      "description": "Het apparaat krijgt een eigen online-sensor.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        },
+        "mac": {
+          "name": "MAC-adres",
+          "description": "Het MAC-adres van het apparaat."
+        },
+        "name": {
+          "name": "Naam",
+          "description": "De naam van de sensor; standaard de naam die de kaart laat zien."
+        }
+      }
+    },
+    "unfollow": {
+      "name": "Apparaat niet meer volgen",
+      "description": "Haalt de online-sensor van het apparaat weg.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Alleen nodig bij meer dan één FortiGate."
+        },
+        "mac": {
+          "name": "MAC-adres",
+          "description": "Het MAC-adres van het apparaat."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Bijwerken",
+      "description": "Lees de FortiGate nu.",
+      "fields": {
+        "entry_id": {
+          "name": "FortiGate",
+          "description": "Leeg leest elke FortiGate."
+        }
+      }
+    }
+  }
+}

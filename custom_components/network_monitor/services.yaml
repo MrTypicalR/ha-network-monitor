@@ -1,0 +1,74 @@
+get_overview:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+set_known:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+    mac:
+      required: true
+      example: "aa:bb:cc:dd:ee:ff"
+      selector:
+        text:
+    known:
+      default: true
+      selector:
+        boolean:
+mark_all_known:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+set_name:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+    mac:
+      required: true
+      example: "aa:bb:cc:dd:ee:ff"
+      selector:
+        text:
+    name:
+      example: "Printer"
+      selector:
+        text:
+follow:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+    mac:
+      required: true
+      example: "aa:bb:cc:dd:ee:ff"
+      selector:
+        text:
+    name:
+      example: "PlayStation"
+      selector:
+        text:
+unfollow:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor
+    mac:
+      required: true
+      example: "aa:bb:cc:dd:ee:ff"
+      selector:
+        text:
+refresh:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: network_monitor

@@ -1,0 +1,93 @@
+{
+  "entity": {
+    "sensor": {
+      "download": {
+        "default": "mdi:download-network"
+      },
+      "upload": {
+        "default": "mdi:upload-network"
+      },
+      "latency": {
+        "default": "mdi:timer-outline"
+      },
+      "jitter": {
+        "default": "mdi:sine-wave"
+      },
+      "packet_loss": {
+        "default": "mdi:package-variant-remove"
+      },
+      "devices_online": {
+        "default": "mdi:devices"
+      },
+      "new_devices": {
+        "default": "mdi:new-box"
+      },
+      "last_outage": {
+        "default": "mdi:web-off"
+      },
+      "license_expiry": {
+        "default": "mdi:license"
+      },
+      "cpu": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "memory": {
+        "default": "mdi:memory"
+      },
+      "sessions": {
+        "default": "mdi:connection"
+      },
+      "ports_up": {
+        "default": "mdi:ethernet"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "default": "mdi:web",
+        "state": {
+          "off": "mdi:web-off"
+        }
+      },
+      "switch_connected": {
+        "default": "mdi:switch",
+        "state": {
+          "off": "mdi:lan-disconnect"
+        }
+      },
+      "online": {
+        "default": "mdi:lan-connect",
+        "state": {
+          "off": "mdi:lan-disconnect"
+        }
+      }
+    },
+    "update": {
+      "firmware": {
+        "default": "mdi:shield-sync"
+      }
+    }
+  },
+  "services": {
+    "get_overview": {
+      "service": "mdi:lan"
+    },
+    "set_known": {
+      "service": "mdi:check-decagram"
+    },
+    "mark_all_known": {
+      "service": "mdi:check-all"
+    },
+    "set_name": {
+      "service": "mdi:rename"
+    },
+    "follow": {
+      "service": "mdi:star"
+    },
+    "unfollow": {
+      "service": "mdi:star-off-outline"
+    },
+    "refresh": {
+      "service": "mdi:refresh"
+    }
+  }
+}
