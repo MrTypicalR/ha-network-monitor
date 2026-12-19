@@ -392,3 +392,39 @@ async def test_diagnostics_hold_no_addresses(hass: HomeAssistant, fortigate: Fak
     for secret in (HOST, "test-key", FINGERPRINT, PHONE, "192.0.2.10", "Test-iPhone", "someone@example.com"):
         assert secret not in result
     assert "inventory" in result
+
+
+async def test_trust_new_certificate(hass: HomeAssistant, fortigate: FakeFortiGate, caplog: pytest.LogCaptureFixture) -> None:
+    entry = await setup(hass)
+    new = "cd" * 32
+    with patch("custom_components.network_monitor.config_flow.async_fetch_fingerprint", return_value=new):
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        [flow] = [flow for flow in hass.config_entries.flow.async_progress() if flow["handler"] == DOMAIN]
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+        assert result["errors"] == {"base": "not_trusted"}
+        assert result["description_placeholders"]["fingerprint"].startswith("CD:CD:")
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"trust": True})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_FINGERPRINT] == new
+    assert entry.data[CONF_API_KEY] == "test-key"
+    assert entry.state is ConfigEntryState.LOADED
+    assert "update listener" not in caplog.text
+
+
+async def test_options_reload(hass: HomeAssistant, fortigate: FakeFortiGate) -> None:
+    entry = await setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"scan_interval": 60, "notifications": {"notify_devices": [], "license_days": 10, "notify_open_path": " /lovelace/net "}},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["scan_interval"] == 60
+    assert entry.options["notifications"]["license_days"] == 10
+    assert entry.options["notifications"]["notify_open_path"] == "/lovelace/net"
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.update_interval == timedelta(seconds=60)

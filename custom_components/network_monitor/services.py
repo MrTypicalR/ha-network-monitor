@@ -131,6 +131,12 @@ def overview(coordinator: NetworkCoordinator) -> dict[str, Any]:
     }
 
 
+def _save_followed(hass: HomeAssistant, entry: NetworkConfigEntry, followed: dict[str, str]) -> None:
+    """Keep the followed devices in the options and reload, so their entities come or go."""
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FOLLOWED: followed})
+    hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
 
@@ -158,7 +164,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             followed = dict(coordinator.followed)
             device = coordinator.data.devices.get(mac) if coordinator.data else None
             followed[mac] = name or (device.label() if device else mac)
-            hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FOLLOWED: followed})
+            _save_followed(hass, entry, followed)
 
     async def follow(call: ServiceCall) -> None:
         mac = _mac(call)
@@ -175,14 +181,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         if followed.get(mac) == name:
             return
         followed[mac] = name
-        hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FOLLOWED: followed})
+        _save_followed(hass, entry, followed)
 
     async def unfollow(call: ServiceCall) -> None:
         mac = _mac(call)
         entry = _entry(hass, call, mac)
         followed = dict(entry.runtime_data.followed)
         if followed.pop(mac, None) is not None:
-            hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FOLLOWED: followed})
+            _save_followed(hass, entry, followed)
 
     async def refresh(call: ServiceCall) -> None:
         entries = [_entry(hass, call)] if call.data.get(ATTR_ENTRY_ID) else _loaded(hass)

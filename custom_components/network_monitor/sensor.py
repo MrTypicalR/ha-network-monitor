@@ -204,7 +204,7 @@ HUB_SENSORS: tuple[HubSensorDescription, ...] = (
         key="sessions",
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda c: c.data.sessions if c.data else None,
+        value=lambda c: int(c.data.sessions) if c.data and c.data.sessions is not None else None,
     ),
 )
 

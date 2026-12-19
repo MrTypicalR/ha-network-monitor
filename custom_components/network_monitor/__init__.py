@@ -51,14 +51,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetworkConfigEntry) -> b
 
     _remove_old_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    options = dict(entry.options)
-
-    async def _async_entry_updated(hass: HomeAssistant, updated: NetworkConfigEntry) -> None:
-        if dict(updated.options) != options:
-            await hass.config_entries.async_reload(updated.entry_id)
-
-    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
@@ -103,5 +95,6 @@ async def async_remove_config_entry_device(
                 hass.config_entries.async_update_entry(
                     entry, options={**entry.options, CONF_FOLLOWED: {k: v for k, v in followed.items() if k != mac}}
                 )
+                hass.config_entries.async_schedule_reload(entry.entry_id)
                 return True
     return True

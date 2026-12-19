@@ -17,7 +17,7 @@
  * integration never change anything on the FortiGate.
  */
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const DOMAIN = 'network_monitor';
 const POLL_SECONDS = 30;
 

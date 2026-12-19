@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow, OptionsFlowWithReload
 from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
@@ -329,7 +329,7 @@ def default_options() -> dict[str, Any]:
     }
 
 
-class NetworkMonitorOptionsFlow(OptionsFlow):
+class NetworkMonitorOptionsFlow(OptionsFlowWithReload):
     """How often to read, and the push messages. The devices you follow are kept as they are."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
