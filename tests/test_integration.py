@@ -22,7 +22,6 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
-    async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -203,9 +202,14 @@ async def overview(hass: HomeAssistant) -> dict[str, Any]:
     return await hass.services.async_call(DOMAIN, "get_overview", {}, blocking=True, return_response=True)
 
 
-async def tick(hass: HomeAssistant, freezer, seconds: int = 61) -> None:
+async def tick(hass: HomeAssistant, entry: MockConfigEntry, freezer, seconds: int = 61) -> None:
+    """Move the clock and read the FortiGate once.
+
+    The coordinator's own timer has a random fraction of a second added, so the test reads directly instead of
+    waiting for it.
+    """
     freezer.tick(timedelta(seconds=seconds))
-    async_fire_time_changed(hass)
+    await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
 
@@ -303,11 +307,11 @@ async def test_setup_and_entities(hass: HomeAssistant, fortigate: FakeFortiGate)
 
 
 async def test_new_device(hass: HomeAssistant, fortigate: FakeFortiGate, freezer) -> None:
-    await setup(hass)
+    entry = await setup(hass)
     events = async_capture_events(hass, "network_monitor_new_device")
     fortigate.devices.append(device(STRANGER, "192.0.2.99", "unknown-phone", hardware_vendor="Samsung"))
     fortigate.serve()
-    await tick(hass, freezer)
+    await tick(hass, entry, freezer)
 
     assert len(events) == 1
     assert events[0].data["mac"] == STRANGER
@@ -321,7 +325,7 @@ async def test_new_device(hass: HomeAssistant, fortigate: FakeFortiGate, freezer
     assert (row["name"], row["new"], row["known"]) == ("Gast", False, True)
     assert data["new"] == 0
 
-    await tick(hass, freezer)
+    await tick(hass, entry, freezer)
     assert len(events) == 1
 
 
@@ -339,21 +343,21 @@ async def test_follow_and_unfollow(hass: HomeAssistant, fortigate: FakeFortiGate
 
 
 async def test_internet_outage(hass: HomeAssistant, fortigate: FakeFortiGate, freezer) -> None:
-    await setup(hass)
+    entry = await setup(hass)
     down = async_capture_events(hass, "network_monitor_internet_down")
     back = async_capture_events(hass, "network_monitor_internet_restored")
     internet = entity_id(hass, "binary_sensor", f"{SERIAL}_internet")
 
     fortigate.link = False
     fortigate.serve()
-    await tick(hass, freezer, 30)
+    await tick(hass, entry, freezer, 30)
     assert hass.states.get(internet).state == "off"
     assert len(down) == 1
 
-    await tick(hass, freezer, 120)
+    await tick(hass, entry, freezer, 120)
     fortigate.link = True
     fortigate.serve()
-    await tick(hass, freezer, 30)
+    await tick(hass, entry, freezer, 30)
     assert hass.states.get(internet).state == "on"
     assert len(back) == 1
     assert back[0].data["seconds"] >= 60
@@ -364,7 +368,7 @@ async def test_changed_certificate_asks_again(hass: HomeAssistant, fortigate: Fa
     entry = await setup(hass)
     fortigate.status_error = aiohttp.ServerFingerprintMismatch(b"\x00" * 32, b"\x01" * 32, HOST, 443)
     fortigate.serve()
-    await tick(hass, freezer, 30)
+    await tick(hass, entry, freezer, 30)
     flows = [flow for flow in hass.config_entries.flow.async_progress() if flow["context"]["source"] == SOURCE_REAUTH]
     assert len(flows) == 1
     assert flows[0]["context"]["entry_id"] == entry.entry_id
