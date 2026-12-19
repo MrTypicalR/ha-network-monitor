@@ -272,7 +272,7 @@ async def test_flow_same_fortigate_twice(hass: HomeAssistant, fortigate: FakeFor
 # ------------------------------------------------------------------ running
 
 
-async def test_setup_and_entities(hass: HomeAssistant, fortigate: FakeFortiGate) -> None:
+async def test_setup_and_entities(hass: HomeAssistant, fortigate: FakeFortiGate, caplog: pytest.LogCaptureFixture) -> None:
     entry = await setup(hass)
     assert entry.state is ConfigEntryState.LOADED
 
@@ -292,6 +292,9 @@ async def test_setup_and_entities(hass: HomeAssistant, fortigate: FakeFortiGate)
     assert hub.manufacturer == "Fortinet"
     assert hub.model == "FortiGate 40F"
     assert hub.sw_version == "7.6.6"
+    switch = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, f"{SERIAL}_switch_{SWITCH}")})
+    assert switch.via_device_id == hub.id
+    assert "deprecated `via_device`" not in caplog.text
 
     data = await overview(hass)
     assert data["ready"] is True

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -16,18 +18,41 @@ def hub_id(coordinator: NetworkCoordinator) -> str:
     return entry.unique_id or entry.entry_id
 
 
+def hub_fields(coordinator: NetworkCoordinator) -> dict[str, Any]:
+    """The fields of the FortiGate's device."""
+    data = coordinator.data
+    return {
+        "identifiers": {(DOMAIN, hub_id(coordinator))},
+        "name": coordinator.config_entry.title,
+        "manufacturer": "Fortinet",
+        "model": data.model if data else None,
+        "sw_version": data.version if data else None,
+        "serial_number": hub_id(coordinator),
+        "configuration_url": coordinator.url,
+    }
+
+
 def hub_device(coordinator: NetworkCoordinator) -> DeviceInfo:
     """The device of the FortiGate."""
-    data = coordinator.data
-    return DeviceInfo(
-        identifiers={(DOMAIN, hub_id(coordinator))},
-        name=coordinator.config_entry.title,
-        manufacturer="Fortinet",
-        model=data.model if data else None,
-        sw_version=data.version if data else None,
-        serial_number=hub_id(coordinator),
-        configuration_url=coordinator.url,
-    )
+    return DeviceInfo(**hub_fields(coordinator))
+
+
+def _links_by_device_id() -> bool:
+    """Whether a device points to its hub by device ID (Home Assistant 2026.8 and later)."""
+    fields = getattr(DeviceInfo, "__dataclass_fields__", None)
+    if fields is not None:
+        return "via_device_id" in fields
+    return "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
+
+
+LINK_BY_DEVICE_ID = _links_by_device_id()
+
+
+def via_hub(coordinator: NetworkCoordinator) -> dict[str, Any]:
+    """How a switch or a followed device points to the FortiGate."""
+    if LINK_BY_DEVICE_ID and coordinator.hub_device_id:
+        return {"via_device_id": coordinator.hub_device_id}
+    return {"via_device": (DOMAIN, hub_id(coordinator))}
 
 
 def switch_identifier(coordinator: NetworkCoordinator, switch_id: str) -> str:
@@ -71,7 +96,7 @@ class SwitchEntity(CoordinatorEntity[NetworkCoordinator]):
             model=switch.model,
             sw_version=switch.version.split("-", 1)[-1] if switch.version else None,
             serial_number=switch.serial,
-            via_device=(DOMAIN, hub_id(coordinator)),
+            **via_hub(coordinator),
         )
 
     @property
@@ -105,7 +130,7 @@ class FollowedEntity(CoordinatorEntity[NetworkCoordinator]):
             name=name,
             manufacturer=device.vendor if device else None,
             model=(device.family or device.kind) if device else None,
-            via_device=(DOMAIN, hub_id(coordinator)),
+            **via_hub(coordinator),
         )
 
     @property

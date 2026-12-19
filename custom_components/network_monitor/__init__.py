@@ -19,7 +19,7 @@ from homeassistant.loader import async_get_integration
 from .config_flow import make_client
 from .const import CARD_FILENAME, CONF_FOLLOWED, DOMAIN, FRONTEND_URL_BASE
 from .coordinator import NetworkConfigEntry, NetworkCoordinator, followed_options
-from .entity import followed_identifier, hub_id, switch_identifier
+from .entity import followed_identifier, hub_fields, hub_id, switch_identifier
 from .services import async_setup_services
 from .watch import Watch, watch_store
 
@@ -49,6 +49,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetworkConfigEntry) -> b
     for stop in await coordinator.watch.async_setup():
         entry.async_on_unload(stop)
 
+    # The FortiGate's device comes first, so the switches and followed devices can point to it.
+    hub = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **hub_fields(coordinator))
+    coordinator.hub_device_id = hub.id
     _remove_old_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

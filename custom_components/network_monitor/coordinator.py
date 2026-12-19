@@ -156,6 +156,8 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=timedelta(seconds=seconds))
         self.client = client
         self.watch: Watch | None = None
+        # The device registry ID of the FortiGate, set when the entry is set up.
+        self.hub_device_id: str | None = None
         self.followed = followed_options(entry)
         self._cache: dict[str, Any] = {}
         self._read_at: dict[str, datetime] = {}
