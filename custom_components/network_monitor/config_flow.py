@@ -67,7 +67,7 @@ CONF_TRUST = "trust"
 
 
 def split_host(value: str, port: int) -> tuple[str, int]:
-    """The host and port from what was typed: 10.0.0.1, 10.0.0.1:8443 or https://fw.example:8443/ng."""
+    """The host and port from what was typed: 192.0.2.1, 192.0.2.1:8443 or https://fw.example:8443/ng."""
     value = value.strip()
     if "://" not in value:
         value = f"https://{value}"
