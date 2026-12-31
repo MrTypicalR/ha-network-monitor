@@ -326,6 +326,28 @@ class SwitchTest(unittest.TestCase):
         self.assertTrue(switch.ports[0].uplink)
         self.assertTrue(switch.ports[0].isl)
 
+    def test_uplink_stays_while_fortios_leaves_it_out(self) -> None:
+        def read(**port: object) -> models.Switch:
+            ports = [{"interface": "port1", "status": "up", **port}, {"interface": "port2", "status": "up"}]
+            return models.parse_switches([{"switch-id": "S124FTEST0000001", "status": "Connected", "ports": ports}])[0]
+
+        def ports(at: float, **port: object) -> list[tuple[bool, bool]]:
+            switch = read(**port)
+            uplinks.update([switch], at)
+            return [(item.uplink, item.isl) for item in switch.ports]
+
+        nothing = (False, False)
+        uplinks = models.Uplinks()
+        self.assertEqual(ports(0.0), [nothing, nothing])
+        self.assertEqual(ports(30.0, fgt_peer_port_name="a"), [(True, False), nothing])
+        self.assertEqual(ports(60.0, fgt_peer_port_name=""), [(True, False), nothing])
+        # The cable is out: another device in this port is no uplink.
+        self.assertEqual(ports(90.0, status="down"), [nothing, nothing])
+        self.assertEqual(ports(120.0), [nothing, nothing])
+        self.assertEqual(ports(150.0, isl_peer_device_name="S124FTEST0000002"), [(True, True), nothing])
+        self.assertEqual(ports(180.0), [(True, True), nothing])
+        self.assertEqual(ports(150.0 + models.Uplinks.KEEP_SECONDS), [nothing, nothing])
+
     def test_port_stats_shapes(self) -> None:
         stat = {"rx-bytes": 1, "tx-bytes": 2}
         name = "S124FTEST0000001"

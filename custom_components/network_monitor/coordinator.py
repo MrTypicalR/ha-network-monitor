@@ -48,6 +48,7 @@ from .models import (
     Network,
     PortRates,
     Switch,
+    Uplinks,
     as_list,
     current_usage,
     firmware_info,
@@ -178,6 +179,7 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
         self._warned: set[str] = set()
         self._counters: dict[str, Counter] = {}
         self._port_rates = PortRates()
+        self._uplinks = Uplinks()
         # For the diagnostics: the shape of every answer (no values) and why a part could not be read.
         self.shapes: dict[str, Any] = {}
         self.errors: dict[str, str] = {}
@@ -315,6 +317,7 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
         data.switches_read = read.get("switches", (False,))[0]
         port_stats = cache.get("port_stats") if read.get("port_stats", (False,))[0] else None
         data.switches = parse_switches(cache.get("switches"), port_stats) if data.switches_read else []
+        self._uplinks.update(data.switches, at)
         data.port_rates = self._port_rates.update(switch_counters(data.switches, at))
         data.firmware = firmware_info(cache.get("firmware"), status_reply.version)
         data.licenses = parse_licenses(cache.get("licenses"))

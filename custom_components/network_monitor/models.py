@@ -897,6 +897,34 @@ def parse_switches(results: Any, port_stats: Any = None) -> list[Switch]:
     return switches
 
 
+class Uplinks:
+    """Which switch ports are a cable to the FortiGate or to another FortiSwitch.
+
+    FortiOS leaves the neighbour of a port out of many of its answers. So a port that was an uplink stays one while it
+    is up, until FortiOS has not called it one for a while.
+    """
+
+    KEEP_SECONDS = 3600
+
+    def __init__(self) -> None:
+        """Start without uplinks."""
+        self._seen: dict[tuple[str, str], tuple[bool, float]] = {}
+
+    def update(self, switches: Iterable[Switch], at: float) -> None:
+        """Mark the ports that were an uplink before and that this answer says nothing about."""
+        for switch in switches:
+            for port in switch.ports:
+                key = (switch.id, port.name)
+                if port.uplink:
+                    self._seen[key] = (port.isl, at)
+                elif key in self._seen:
+                    isl, seen_at = self._seen[key]
+                    if port.up and at - seen_at < self.KEEP_SECONDS:
+                        port.uplink, port.isl = True, isl
+                    else:
+                        del self._seen[key]
+
+
 def switch_counters(switches: Iterable[Switch], at: float) -> dict[str, Counter]:
     """The counters of all switch ports, by switch/port."""
     return {
