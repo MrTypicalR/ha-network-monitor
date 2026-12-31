@@ -139,6 +139,9 @@ class Network:
     vlan: int | None = None
     parent: str | None = None
     kind: str | None = None
+    # The interfaces it is made of (an aggregate, such as fortilink), and whether FortiSwitches hang on it.
+    members: list[str] = field(default_factory=list)
+    fortilink: bool = False
 
 
 def parse_networks(config: Any) -> dict[str, Network]:
@@ -156,8 +159,20 @@ def parse_networks(config: Any) -> dict[str, Network]:
             vlan=int(vlan) if vlan else None,
             parent=text(item.get("interface")),
             kind=text(item.get("type")),
+            members=[member for member in (_member_name(value) for value in _values(item.get("member"))) if member],
+            fortilink=text(item.get("fortilink")) == "enable",
         )
     return networks
+
+
+def _values(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _member_name(value: Any) -> str | None:
+    if isinstance(value, dict):
+        return text(first(value, "interface-name", "interface_name", "name"))
+    return text(value)
 
 
 def wan_names(networks: Mapping[str, Network], interfaces: Mapping[str, Any]) -> list[str]:
@@ -408,6 +423,120 @@ def speeds(previous: Mapping[str, Counter], current: Mapping[str, Counter]) -> t
     return (round(down, 2), round(up, 2)) if seen else (None, None)
 
 
+class PortRates:
+    """Download and upload of every switch port.
+
+    The FortiGate asks its switches for these counters less often than we ask the FortiGate. While nothing moved, the
+    last speeds stay, instead of dropping to zero and jumping up again.
+    """
+
+    KEEP_SECONDS = 300
+
+    def __init__(self) -> None:
+        """Start without readings."""
+        self._last: dict[str, Counter] = {}
+        self.rates: dict[str, tuple[float | None, float | None]] = {}
+
+    def update(self, counters: Mapping[str, Counter]) -> dict[str, tuple[float | None, float | None]]:
+        """The speeds (received, sent) in Mbit/s by key, after these counters."""
+        if not counters:
+            return self.rates
+        same = counters.keys() == self._last.keys() and all(
+            (now.rx, now.tx) == (self._last[key].rx, self._last[key].tx) for key, now in counters.items()
+        )
+        if same and all(now.at - self._last[key].at < self.KEEP_SECONDS for key, now in counters.items()):
+            return self.rates
+        self.rates = {key: speeds(self._last, {key: now}) for key, now in counters.items()}
+        self._last = dict(counters)
+        return self.rates
+
+
+# ---------------------------------------------------------------- the ports of the FortiGate
+
+# Physical interfaces without a jack.
+NOT_PORTS = {"modem", "wwan"}
+
+
+@dataclass
+class GatePort:
+    """A network port of the FortiGate itself."""
+
+    name: str
+    up: bool
+    speed: float | None = None
+    network_label: str | None = None
+    uplink: bool = False
+    errors: float | None = None
+    download: float | None = None
+    upload: float | None = None
+
+
+def gate_port_names(networks: Mapping[str, Network], interfaces: Mapping[str, Any]) -> list[str]:
+    """The interfaces that are a port on the outside."""
+    physical = {name for name, network in networks.items() if network.kind == "physical"} - NOT_PORTS
+    return sorted((name for name, item in interfaces.items() if name in physical and isinstance(item, dict)), key=natural)
+
+
+def _errors(item: Mapping[str, Any]) -> float | None:
+    values = [number(first(item, *keys)) for keys in (("rx_errors", "rx-errors"), ("tx_errors", "tx-errors"))]
+    values = [value for value in values if value is not None]
+    return sum(values) if values else None
+
+
+def gate_ports(
+    networks: Mapping[str, Network],
+    interfaces: Mapping[str, Any],
+    wans: Iterable[str],
+    previous: Mapping[str, Counter],
+    current: Mapping[str, Counter],
+) -> list[GatePort]:
+    """The ports of the FortiGate, with their traffic since the previous counters.
+
+    Download is always the traffic away from the internet: what comes in on a WAN port and goes out on another one.
+    """
+    parents = {member: network for network in networks.values() for member in network.members}
+    wans = set(wans)
+    ports: list[GatePort] = []
+    for name in gate_port_names(networks, interfaces):
+        item, own, parent = interfaces[name], networks[name], parents.get(name)
+        up = item.get("link") is True
+        received, sent = speeds(previous, {name: current[name]}) if name in current else (None, None)
+        label = own.label if own.label != name else parent.label if parent else None
+        ports.append(
+            GatePort(
+                name=name,
+                up=up,
+                speed=number(item.get("speed")) if up else None,
+                network_label=label,
+                uplink=own.fortilink or bool(parent and parent.fortilink),
+                errors=_errors(item),
+                download=received if name in wans else sent,
+                upload=sent if name in wans else received,
+            )
+        )
+    return ports
+
+
+def gate_row(model: str | None, ports: Iterable[GatePort]) -> dict[str, Any]:
+    """The FortiGate and its ports the way the card gets them."""
+    return {
+        "model": model,
+        "ports": [
+            {
+                "name": port.name,
+                "up": port.up,
+                "speed": port.speed,
+                "network_label": port.network_label,
+                "uplink": port.uplink,
+                "errors": port.errors,
+                "download": port.download,
+                "upload": port.upload,
+            }
+            for port in ports
+        ],
+    }
+
+
 # ---------------------------------------------------------------- internet
 
 
@@ -649,6 +778,8 @@ class Port:
     duplex: str | None = None
     vlan: str | None = None
     uplink: bool = False
+    # The uplink goes to another FortiSwitch, not to the FortiGate.
+    isl: bool = False
     poe: bool = False
     power: float | None = None
     rx: float | None = None
@@ -679,9 +810,43 @@ def _port_key(name: str) -> tuple[int, str]:
     return (int(match[1]) if match else 10_000, name)
 
 
-def parse_switches(results: Any) -> list[Switch]:
-    """The managed FortiSwitches from monitor/switch-controller/managed-switch/status."""
+def _is_stat(value: Any) -> bool:
+    return isinstance(value, dict) and any(key in value for key in ("rx-bytes", "rx_bytes", "tx-bytes", "tx_bytes"))
+
+
+def parse_port_stats(results: Any) -> dict[str, dict[str, dict[str, Any]]]:
+    """The counters of the switch ports: {switch: {port: counters}}.
+
+    From monitor/switch-controller/managed-switch/port-stats. FortiOS versions differ in how they group the ports, so
+    this takes a list or a dict of switches, and a list or a dict of ports. The switch is "" when it is not named.
+    """
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    for item in as_list(results):
+        if _is_stat(item):
+            port = text(first(item, "interface", "port_name", "port", "name"))
+            if port:
+                found.setdefault(text(first(item, "switch-id", "switch_id", "serial")) or "", {})[port] = item
+            continue
+        switch = text(first(item, "switch-id", "switch_id", "name", "serial")) or ""
+        ports = first(item, "port_stats", "ports", "stats")
+        if not isinstance(ports, (dict, list)):
+            ports = item
+        if isinstance(ports, dict):
+            stats = {str(name): stat for name, stat in ports.items() if _is_stat(stat)}
+        else:
+            stats = {
+                str(first(stat, "interface", "port_name", "port", "name")): stat for stat in ports if _is_stat(stat)
+            }
+        for key in {switch, text(item.get("serial")) or switch}:
+            if stats:
+                found.setdefault(key, {}).update(stats)
+    return found
+
+
+def parse_switches(results: Any, port_stats: Any = None) -> list[Switch]:
+    """The managed FortiSwitches from monitor/switch-controller/managed-switch/status, with their port counters."""
     switches: list[Switch] = []
+    extra = parse_port_stats(port_stats)
     for item in as_list(results):
         switch_id = text(first(item, "switch-id", "switch_id", "name", "serial"))
         if not switch_id:
@@ -689,6 +854,7 @@ def parse_switches(results: Any) -> list[Switch]:
         version = text(item.get("os_version"))
         model = version.split("-v", 1)[0] if version and "-v" in version else None
         stats = item.get("port_stats") if isinstance(item.get("port_stats"), dict) else {}
+        stats = {**(extra.get(switch_id) or extra.get(text(item.get("serial")) or "") or {}), **stats}
         ports: list[Port] = []
         for port in item.get("ports") or []:
             if not isinstance(port, dict):
@@ -697,7 +863,8 @@ def parse_switches(results: Any) -> list[Switch]:
             if not name:
                 continue
             stat = stats.get(name) if isinstance(stats.get(name), dict) else {}
-            rx_errors, tx_errors = number(stat.get("rx-errors")), number(stat.get("tx-errors"))
+            to_gate = bool(port.get("fortilink_port") or text(port.get("fgt_peer_port_name")))
+            to_switch = bool(text(port.get("isl_peer_device_name")))
             ports.append(
                 Port(
                     name=name,
@@ -705,16 +872,13 @@ def parse_switches(results: Any) -> list[Switch]:
                     speed=number(port.get("speed")),
                     duplex=text(port.get("duplex")),
                     vlan=text(port.get("vlan")),
-                    uplink=bool(
-                        port.get("fortilink_port")
-                        or text(port.get("fgt_peer_port_name"))
-                        or text(port.get("isl_peer_device_name"))
-                    ),
+                    uplink=to_gate or to_switch,
+                    isl=to_switch and not to_gate,
                     poe=bool(port.get("poe_capable")),
                     power=number(port.get("port_power")),
-                    rx=number(stat.get("rx-bytes")),
-                    tx=number(stat.get("tx-bytes")),
-                    errors=(rx_errors or 0) + (tx_errors or 0) if rx_errors is not None or tx_errors is not None else None,
+                    rx=number(first(stat, "rx-bytes", "rx_bytes")),
+                    tx=number(first(stat, "tx-bytes", "tx_bytes")),
+                    errors=_errors(stat),
                 )
             )
         ports.sort(key=lambda port: _port_key(port.name))
@@ -733,8 +897,33 @@ def parse_switches(results: Any) -> list[Switch]:
     return switches
 
 
-def switch_row(switch: Switch, devices: Iterable[Device], names: Mapping[str, str]) -> dict[str, Any]:
-    """A switch the way the card gets it, with on each port the devices seen there."""
+def switch_counters(switches: Iterable[Switch], at: float) -> dict[str, Counter]:
+    """The counters of all switch ports, by switch/port."""
+    return {
+        f"{switch.id}/{port.name}": Counter(int(port.rx), int(port.tx), at)
+        for switch in switches
+        for port in switch.ports
+        if port.rx is not None and port.tx is not None
+    }
+
+
+def switch_row(
+    switch: Switch,
+    devices: Iterable[Device],
+    names: Mapping[str, str],
+    networks: Mapping[str, Network] | None = None,
+    rates: Mapping[str, tuple[float | None, float | None]] | None = None,
+) -> dict[str, Any]:
+    """A switch the way the card gets it, with on each port its network, its traffic and the devices seen there."""
+    networks = networks or {}
+    rates = rates or {}
+
+    def traffic(port: Port) -> dict[str, float | None]:
+        # Received by the switch is an upload of the device on the port, but a download on the cable to the FortiGate.
+        received, sent = rates.get(f"{switch.id}/{port.name}", (None, None))
+        inbound = port.uplink and not port.isl
+        return {"download": received if inbound else sent, "upload": sent if inbound else received}
+
     on_port: dict[str, list[dict[str, Any]]] = {}
     for device in devices:
         if device.port and device.switch in (switch.id, switch.serial):
@@ -756,10 +945,14 @@ def switch_row(switch: Switch, devices: Iterable[Device], names: Mapping[str, st
                 "speed": port.speed,
                 "duplex": port.duplex,
                 "vlan": port.vlan,
+                "network_label": network_label(networks, port.vlan),
+                "vlan_id": networks[port.vlan].vlan if port.vlan in networks else None,
                 "uplink": port.uplink,
+                "isl": port.isl,
                 "poe": port.poe,
                 "power": port.power,
                 "errors": port.errors,
+                **traffic(port),
                 "devices": on_port.get(port.name, []),
             }
             for port in switch.ports
@@ -812,22 +1005,27 @@ def firmware_message(firmware: Firmware) -> dict[str, str]:
 
 
 _ADDRESS_KEY = re.compile(r"^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$|^\d{1,3}(\.\d{1,3}){3}$|@", re.IGNORECASE)
+_SERIAL_KEY = re.compile(r"^(?=.*\d)[A-Z0-9]{12,}$")
+
+
+def _shape_key(key: str) -> str:
+    if _ADDRESS_KEY.search(key):
+        return "<address>"
+    return "<serial>" if _SERIAL_KEY.match(key) else key
 
 
 def shape(value: Any, depth: int = 0) -> Any:
     """The shape of an answer without its values: keys and types only, one item of each list.
 
-    Keys that are an address (a MAC, an IP, an e-mail address) are replaced, so a shape holds nothing personal.
+    Keys that are an address (a MAC, an IP, an e-mail address) or a serial number are replaced, so a shape holds
+    nothing personal.
     """
     if depth > 6:
         return "…"
     if isinstance(value, dict):
         if len(value) > 40:
             return {"(keys)": len(value), "<key>": shape(next(iter(value.values())), depth + 1)}
-        return {
-            ("<address>" if _ADDRESS_KEY.search(str(key)) else str(key)): shape(item, depth + 1)
-            for key, item in value.items()
-        }
+        return {_shape_key(str(key)): shape(item, depth + 1) for key, item in value.items()}
     if isinstance(value, list):
         return [len(value), shape(value[0], depth + 1)] if value else [0]
     if isinstance(value, bool):

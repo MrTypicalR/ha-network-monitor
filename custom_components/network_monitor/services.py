@@ -16,7 +16,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import CONF_FOLLOWED, DOMAIN, MAX_FOLLOWED
 from .coordinator import NetworkConfigEntry, NetworkCoordinator
-from .models import device_row, iso, norm_mac, release_notes_url, sort_rows, switch_row
+from .models import device_row, gate_row, iso, norm_mac, release_notes_url, sort_rows, switch_row
 
 ATTR_ENTRY_ID = "entry_id"
 ATTR_MAC = "mac"
@@ -127,7 +127,11 @@ def overview(coordinator: NetworkCoordinator) -> dict[str, Any]:
         "new": sum(1 for row in rows if row["new"]),
         "followed": len(coordinator.followed),
         "followed_max": MAX_FOLLOWED,
-        "switches": [switch_row(switch, data.devices.values(), watch.names) for switch in data.switches],
+        "gate": gate_row(data.model, data.gate_ports),
+        "switches": [
+            switch_row(switch, data.devices.values(), watch.names, data.networks, data.port_rates)
+            for switch in data.switches
+        ],
     }
 
 

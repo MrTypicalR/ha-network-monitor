@@ -48,8 +48,22 @@ type: custom:network-monitor-card
 
 It shows the internet, the speed, the load and the firmware at the top, then the devices: search by name, IP, MAC
 address or maker, filter by network, and show only the online, new or followed ones. Tap a device for its details,
-to give it your own name, or to mark it as new again. The star follows a device. Under the list you see the ports of
-each FortiSwitch; tap a port to see which devices use it.
+to give it your own name, or to mark it as new again. The star follows a device.
+
+Above the devices you see your FortiGate and your FortiSwitches as they are in the rack, with a plug in every port that
+is in use and a blue cable between the two. Tap a port to see its speed, its network, the traffic on it right now and
+the devices behind it. With the keyboard: Tab to a port, the arrow keys to the next one, Enter to open it. On a phone
+the drawing scrolls sideways.
+
+These models have their own drawing, to scale:
+
+- **FortiGate** 30G, 40F, 50G, 50G-SFP, 60F, 70F, 70G, 70G-POE, 80F, 80F-POE, 90G, 100F and 120G, and the same models
+  with a disk (31G, 51G, 61F, 71F, 71G, 81F, 91G, 101F and 121G).
+- **FortiSwitch** 108F, 110G, 124F, 124G and 148F, with and without PoE.
+
+Any other model gets a plain panel with all its ports. The drawings are our own, made from the layout in the public data
+sheets; only the FortiGate 40F and the FortiSwitch 124F were tried with a real device. Does a port of yours sit in
+the wrong place? Open an issue with the model and the names of its interfaces.
 
 | Option | Default | |
 | --- | --- | --- |
@@ -58,7 +72,7 @@ each FortiSwitch; tap a port to see which devices use it.
 | `max_items` | 12 | Devices before "Show more". |
 | `filter` | online | `online` or `all`: which devices the card starts with. |
 | `show_status` | true | Internet, speed, load and firmware at the top. |
-| `show_switch` | true | The ports of the FortiSwitches. |
+| `show_switch` | true | The drawing of the FortiGate and the FortiSwitches with their ports. |
 
 ## Messages
 
@@ -141,6 +155,8 @@ on instead.
 - Phones and tablets often use a **private Wi-Fi address** (a different MAC address per network, sometimes changing
   over time). Such a device can show up as new again. The card and the message say when an address is private.
 - A device behind a FortiSwitch shows its port when the FortiGate knows it.
+- The traffic of a switch port only shows when your FortiOS version tells it (`managed-switch/port-stats`). The traffic
+  of the ports of the FortiGate itself always shows.
 - A part the FortiGate does not offer (no SD-WAN, no switch, no licenses) is skipped quietly and tried again every 6
   hours.
 - **Diagnostics** (Download diagnostics on the integration) hold only the shape of each answer: which keys and types,

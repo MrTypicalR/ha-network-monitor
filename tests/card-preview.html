@@ -12,7 +12,11 @@
     --secondary-text-color: #9b9b9b; --divider-color: #333; }
   ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
   .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .cards { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 360px); gap: 16px; align-items: start; }
+  .cards { display: grid; grid-template-columns: minmax(0, 960px) minmax(0, 390px); gap: 16px; align-items: start; }
+  body.wide .cards { grid-template-columns: minmax(0, 960px); } body.wide #b, body.phone #a { display: none; } body.phone .cards { grid-template-columns: 390px; }
+  body.shot { padding: 24px; } body.shot .bar, body.shot #log { display: none; }
+  body.gallery .bar, body.gallery #log, body.gallery .cards { display: none; }
+  #gallery { display: grid; gap: 12px; width: 1100px; }
   #log { font: 12px monospace; white-space: pre-wrap; color: var(--secondary-text-color); }
 </style>
 </head>
@@ -20,8 +24,10 @@
 <div class="bar">
   <button id="lang">nl / en</button><button id="dark">light / dark</button><button id="down">internet down / up</button>
   <button id="fw">firmware update</button><button id="empty">no switch</button>
+  <select id="gate" aria-label="FortiGate"></select><select id="switch" aria-label="FortiSwitch"></select><button id="sfp">SFP ports</button><button id="size">both / wide / phone</button>
 </div>
 <div class="cards"><div id="a"></div><div id="b"></div></div>
+<div id="gallery"></div>
 <div id="log"></div>
 <script>
   customElements.define('ha-card', class extends HTMLElement {});
@@ -30,30 +36,57 @@
   const row = (o) => ({ own_name: null, hostname: null, ip: null, vendor: null, type: null, family: null, os: null, network: 'lan',
     network_label: 'Thuis', online: true, last_seen: iso(30000), since: iso(3600000), switch: null, port: null, vlan: null,
     reserved: false, private: false, known: true, new: false, first_seen: iso(86400000 * 20), followed: false, ...o });
-  const state = { down: false, fw: false, noSwitch: false, lang: 'nl' };
+  const state = { down: false, fw: false, noSwitch: false, lang: 'nl', dark: false, sfp: false, gate: '40F', sw: 'S124FN' };
+  const range = (name, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${name}${from + i}`);
+  // The interfaces of every model, and the last one of each is no model with its own drawing. ?gallery shows them all.
+  const GATES = { '40F': ['wan', 'a', 'lan1', 'lan2', 'lan3'], '30G': ['wan', 'lan1', 'lan2', 'a'], '50G': ['wan', 'a', 'lan1', 'lan2', 'lan3'],
+    '50G-SFP': ['wan', 'a', 'lan1', 'lan2', 'lan3', 'sfp1'], '60F': ['wan1', 'wan2', 'dmz', ...range('internal', 1, 5), 'a', 'b'], '71F': ['wan1', 'wan2', 'dmz', ...range('internal', 1, 5), 'a', 'b'],
+    '70G': ['wan1', 'wan2', ...range('port', 1, 6), 'a', 'b'], '70G-POE': ['wan1', 'wan2', ...range('port', 1, 6), 'a', 'b'], '80F': ['wan1', 'wan2', ...range('internal', 1, 6), 'a', 'b'],
+    '90G': ['wan1', 'wan2', ...range('port', 1, 6), 'a', 'b'], '101F': ['dmz', 'mgmt', 'wan1', 'wan2', 'ha1', 'ha2', ...range('port', 1, 20), 'x1', 'x2'],
+    '120G': ['ha', 'mgmt', ...range('port', 1, 24), ...range('x', 1, 4)], '200F': ['ha', 'mgmt', ...range('port', 1, 18)] };
+  const SWITCHES = { S124FN: 28, S108FN: 10, S108FP: 10, S110GF: 14, S124FP: 28, S124FF: 28, S124GN: 30, S124GF: 30, S148FN: 52, S148FP: 52, S148FF: 52, S224EP: 28, S108EN: 10 };
   let devices = [
     row({ mac: 'de:ad:be:ef:00:01', name: 'Unknown-Android', hostname: 'Unknown-Android', ip: '192.0.2.77', vendor: 'Samsung',
       family: 'Galaxy', type: 'Mobile', private: true, known: false, new: true, network: 'guest', network_label: 'Gasten' }),
     row({ mac: '00:11:22:33:44:01', name: 'Werklaptop', own_name: 'Werklaptop', hostname: 'LAPTOP-1234', ip: '192.0.2.10',
-      vendor: 'Dell', type: 'Computer', os: 'Windows 11', switch: 'S124FTEST0000001', port: 'port3' }),
+      vendor: 'Dell', type: 'Computer', os: 'Windows 11', switch: 'S124FTEST0000001', port: 'port14' }),
     row({ mac: '00:11:22:33:44:02', name: 'PS5-Test', hostname: 'PS5-Test', ip: '192.0.2.20', vendor: 'Sony', type: 'Gaming Console',
       online: false, last_seen: iso(7200000), followed: true, switch: 'S124FTEST0000001', port: 'port5', reserved: true }),
     row({ mac: '00:11:22:33:44:03', name: 'printer', hostname: 'printer', ip: '192.0.2.30', vendor: 'HP', type: 'Printer',
-      network: 'iot', network_label: 'IoT', reserved: true }),
+      network: 'iot', network_label: 'IoT', reserved: true, switch: 'S124FTEST0000001', port: 'port18' }),
     row({ mac: '00:11:22:33:44:04', name: 'homeassistant', hostname: 'homeassistant', ip: '192.0.2.40', vendor: 'Raspberry Pi',
-      type: 'Server', os: 'Linux', switch: 'S124FTEST0000001', port: 'port1', reserved: true }),
+      type: 'Server', os: 'Linux', switch: 'S124FTEST0000001', port: 'port13', reserved: true }),
     ...Array.from({ length: 14 }, (_, i) => row({ mac: `00:11:22:33:45:${String(10 + i).padStart(2, '0')}`, name: `iot-plug-${i + 1}`,
       hostname: `iot-plug-${i + 1}`, ip: `192.0.2.${100 + i}`, vendor: 'Espressif', type: 'IoT', network: 'iot', network_label: 'IoT',
-      online: i % 4 !== 0, last_seen: iso(i % 4 ? 20000 : 86400000 * 2) })),
+      switch: 'S124FTEST0000001', port: 'port15', online: i % 4 !== 0, last_seen: iso(i % 4 ? 20000 : 86400000 * 2) })),
   ];
-  function overview() {
-    const ports = Array.from({ length: 28 }, (_, i) => {
-      const name = `port${i + 1}`;
-      const up = [1, 2, 3, 5, 8, 12, 24, 25].includes(i + 1);
-      return { name, up, speed: up ? (i + 1 === 25 ? 10000 : 1000) : null, duplex: up ? 'full' : null, vlan: i + 1 === 25 ? 'fortilink' : 'lan',
-        uplink: i + 1 === 25, poe: false, power: null, errors: 0,
+  function overview(chosen = {}) {
+    const { gate: gateModel, sw: switchModel } = { ...state, ...chosen };
+    const speeds = { 13: 1000, 14: 1000, 15: 1000, 16: 1000, 18: 100, 22: 1000, 24: 1000, ...(state.sfp ? { 25: 10000, 26: 1000 } : {}) };
+    const count = SWITCHES[switchModel];
+    const last = count > 24 ? 24 : count;
+    if (last < 24) Object.assign(speeds, { 1: 1000, 2: 100, 5: 1000, [last]: 1000 });
+    const traffic = { 13: [0.4, 1.2], 14: [21.3, 2.1], 15: [1.6, 0.3], [last]: [23.5, 3.2] };
+    const labels = { lan: ['Thuis', null], iot: ['IoT', 30], fortilink: ['fortilink', null] };
+    const ports = Array.from({ length: count }, (_, i) => {
+      const nr = i + 1;
+      const name = `port${nr}`;
+      const up = nr in speeds;
+      const vlan = nr === last ? 'fortilink' : nr === 18 ? 'iot' : 'lan';
+      return { name, up, speed: up ? speeds[nr] : 0, duplex: up ? 'full' : null, vlan, network_label: labels[vlan][0], vlan_id: labels[vlan][1],
+        uplink: nr === last, poe: false, power: 0, errors: up ? 0 : null, download: up ? (traffic[nr] || [0, 0])[0] : null, upload: up ? (traffic[nr] || [0, 0])[1] : null,
         devices: devices.filter((d) => d.port === name).map((d) => ({ mac: d.mac, name: d.name, online: d.online })) };
     });
+    const gatePort = (name, up, more = {}) => ({ name, up, speed: up ? 1000 : 0, network_label: null, uplink: false, errors: up ? 0 : null,
+      download: up ? 0 : null, upload: up ? 0 : null, devices: [], ...more });
+    const special = {
+      wan: gatePort('wan', !state.down, { network_label: 'Internet', download: state.down ? null : 23.47, upload: state.down ? null : 3.2 }),
+      a: gatePort('a', true, { network_label: 'fortilink', uplink: true, download: 23.5, upload: 3.2 }),
+      port3: gatePort('port3', true, { network_label: 'Thuis' }), internal2: gatePort('internal2', true, { network_label: 'Thuis', speed: 100 }),
+      x1: gatePort('x1', true, { network_label: 'fortilink', uplink: true, speed: 10000 }),
+    };
+    special.wan1 = { ...special.wan, name: 'wan1' };
+    const gate = { model: `FortiGate ${gateModel}`, ports: GATES[gateModel].map((name) => special[name] || gatePort(name, false, { network_label: /^(lan|internal|port)/.test(name) ? 'Thuis' : null })) };
     const nets = {};
     for (const d of devices) {
       const n = nets[d.network] ||= { name: d.network, label: d.network_label, role: 'lan', vlan: null, online: 0, total: 0 };
@@ -61,7 +94,7 @@
     }
     return {
       entry_id: 'TEST', title: 'FGT-Test', ready: true, updated: new Date().toISOString(), devices_read: true,
-      hostname: 'FGT-Test', model: 'FortiGate 40F', version: '7.6.6',
+      hostname: 'FGT-Test', model: gate.model, version: '7.6.6', gate,
       firmware: { installed: '7.6.6', latest: state.fw ? '7.6.7' : '7.6.6', newest: state.fw ? '7.6.7' : '7.6.6', checked: true,
         release_notes: 'https://docs.fortinet.com/document/fortigate/7.6.7/fortios-release-notes' },
       internet: state.down ? { up: false, checked_by: 'link', down_since: iso(240000) }
@@ -71,14 +104,14 @@
       networks: Object.values(nets), devices: [...devices].sort((a, b) => (a.new === b.new ? (a.online === b.online ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.online ? -1 : 1) : a.new ? -1 : 1)),
       online: devices.filter((d) => d.online).length, new: devices.filter((d) => d.new).length,
       followed: devices.filter((d) => d.followed).length, followed_max: 25,
-      switches: state.noSwitch ? [] : [{ id: 'S124FTEST0000001', serial: 'S124FTEST0000001', model: 'S124FN', version: 'S124FN-v7.6.2-build1050 (GA)',
+      switches: state.noSwitch ? [] : [{ id: 'S124FTEST0000001', serial: 'S124FTEST0000001', model: switchModel, version: `${switchModel}-v7.6.2-build1050 (GA)`,
         connected: true, status: 'Connected', ports_up: ports.filter((p) => p.up).length, ports }],
     };
   }
   const log = (text) => { document.getElementById('log').textContent = `${text}\n${document.getElementById('log').textContent}`.slice(0, 2000); };
   function makeHass() {
     return {
-      language: state.lang, locale: { language: state.lang }, services: { network_monitor: {} },
+      themes: { darkMode: state.dark }, language: state.lang, locale: { language: state.lang }, services: { network_monitor: {} },
       async callWS(msg) {
         log(`callWS ${msg.service} ${JSON.stringify(msg.service_data)}`);
         if (msg.service === 'get_overview') return { response: overview() };
@@ -103,22 +136,59 @@
     };
   }
   addEventListener('hass-notification', (e) => log(`toast: ${e.detail.message}`));
+  // Every drawing on its own: ?gallery, ?gallery=gates, ?gallery=switches or ?gallery=60F,S148FN (and &columns=2).
+  function gallery(which) {
+    document.body.classList.add('gallery');
+    const columns = Number(new URLSearchParams(location.search).get('columns')) || 1;
+    Object.assign(document.getElementById('gallery').style, { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, width: columns > 1 ? `${columns * 990}px` : '' });
+    const names = which.split(',');
+    const chosen = (all, group) => (!which || which === group ? Object.keys(all) : names.filter((name) => all[name]));
+    const add = (part, name) => {
+      const card = document.createElement('network-monitor-card');
+      card.setConfig({ title: '', show_status: false });
+      const hass = makeHass();
+      const data = overview(part);
+      if (part.gate) data.switches = []; else data.gate = null;
+      data.new = 0;
+      hass.callWS = async () => ({ response: data });
+      card.hass = hass;
+      card.dataset.model = name;
+      const style = document.createElement('style');
+      style.textContent = '.head, .devices, .foot, .port-box, .status, .banner-box { display: none !important; }';
+      card.shadowRoot.append(style);
+      document.getElementById('gallery').append(card);
+    };
+    chosen(GATES, 'gates').forEach((name) => add({ gate: name }, name));
+    chosen(SWITCHES, 'switches').forEach((name) => add({ sw: name }, name));
+  }
   const script = document.createElement('script');
+  script.type = 'module'; // As Home Assistant loads it.
   script.src = '../custom_components/network_monitor/frontend/network-monitor-card.js';
   script.onload = () => {
     const a = document.createElement('network-monitor-card');
     a.setConfig({ max_items: 8 });
     document.getElementById('a').appendChild(a);
     const b = document.createElement('network-monitor-card');
-    b.setConfig({ title: '', filter: 'all', show_switch: false, max_items: 4 });
+    b.setConfig({ title: '', filter: 'all', max_items: 4 });
     document.getElementById('b').appendChild(b);
     const cards = [a, b];
     const push = () => cards.forEach((card) => { card.hass = makeHass(); card._load(); });
     cards.forEach((card) => { card.hass = makeHass(); });
     document.getElementById('lang').onclick = () => { state.lang = state.lang === 'nl' ? 'en' : 'nl'; push(); };
-    document.getElementById('dark').onclick = () => document.body.classList.toggle('dark');
+    document.getElementById('dark').onclick = () => { state.dark = document.body.classList.toggle('dark'); push(); };
     document.getElementById('down').onclick = () => { state.down = !state.down; push(); };
     document.getElementById('fw').onclick = () => { state.fw = !state.fw; push(); };
+    for (const [id, key, models] of [['gate', 'gate', GATES], ['switch', 'sw', SWITCHES]]) {
+      const select = document.getElementById(id);
+      select.append(...Object.keys(models).map((name) => new Option(name)));
+      select.onchange = () => { state[key] = select.value; push(); };
+    }
+    const wanted = new URLSearchParams(location.search).get('gallery');
+    if (wanted !== null) gallery(wanted);
+    document.getElementById('sfp').onclick = () => { state.sfp = !state.sfp; push(); };
+    const sizes = ['', 'wide', 'phone'];
+    document.getElementById('size').onclick = () => { const now = sizes.findIndex((name) => name && document.body.classList.contains(name)); document.body.classList.remove('wide', 'phone');
+      const next = sizes[(Math.max(0, now) + 1) % 3]; if (next) document.body.classList.add(next); };
     document.getElementById('empty').onclick = () => { state.noSwitch = !state.noSwitch; push(); };
   };
   document.body.appendChild(script);

@@ -55,6 +55,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Network
             "wan": len(data.wans),
             "switches": len(data.switches),
             "switch_ports": sum(len(switch.ports) for switch in data.switches),
+            "switch_ports_with_traffic": sum(1 for rate in data.port_rates.values() if rate[0] is not None),
+            "fortigate_ports": len(data.gate_ports),
             "licenses": len(data.licenses),
             "known": len(watch.known) if watch else None,
             "new": len(watch.new) if watch else None,

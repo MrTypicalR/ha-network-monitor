@@ -42,13 +42,17 @@ from .models import (
     Counter,
     Device,
     Firmware,
+    GatePort,
     Internet,
     License,
     Network,
+    PortRates,
     Switch,
     as_list,
     current_usage,
     firmware_info,
+    gate_port_names,
+    gate_ports,
     internet_status,
     merge_devices,
     norm_mac,
@@ -59,6 +63,7 @@ from .models import (
     read_counters,
     shape,
     speeds,
+    switch_counters,
     text,
     version_text,
     wan_names,
@@ -78,20 +83,25 @@ ENDPOINTS: dict[str, tuple[tuple[str, ...], dict[str, str] | None]] = {
     "health_check": (("monitor/virtual-wan/health-check",), None),
     "link_monitor": (("monitor/system/link-monitor",), None),
     "switches": (("monitor/switch-controller/managed-switch/status",), {"port_stats": "true", "poe": "true"}),
+    # The traffic of every switch port; FortiOS 7.x keeps it apart from the status.
+    "port_stats": (("monitor/switch-controller/managed-switch/port-stats",), None),
     "inventory": (("monitor/user/device/query", "monitor/user/device"), None),
     "dhcp": (("monitor/system/dhcp",), None),
     "arp": (("monitor/network/arp",), None),
     "switch_macs": (("monitor/switch-controller/detected-device",), None),
-    "config": (("cmdb/system/interface",), {"format": "name|alias|role|type|vlanid|interface|description"}),
+    "config": (
+        ("cmdb/system/interface",),
+        {"format": "name|alias|role|type|vlanid|interface|description|member|fortilink"},
+    ),
     "firmware": (("monitor/system/firmware",), None),
     "licenses": (("monitor/license/status", "monitor/license/status/select"), None),
 }
-FAST = ("resources", "interfaces", "health_check", "link_monitor", "switches")
+FAST = ("resources", "interfaces", "health_check", "link_monitor", "switches", "port_stats")
 DEVICES = ("inventory", "dhcp", "arp", "switch_macs")
 CONFIG = ("config",)
 SLOW = ("firmware", "licenses")
 # Parts whose absence is normal (no SD-WAN, no FortiSwitch): no warning in the log.
-QUIET = {"health_check", "link_monitor", "switches", "switch_macs", "inventory", "firmware", "licenses"}
+QUIET = {"health_check", "link_monitor", "switches", "port_stats", "switch_macs", "inventory", "firmware", "licenses"}
 
 
 @dataclass
@@ -114,7 +124,9 @@ class NetworkData:
     devices: dict[str, Device] = field(default_factory=dict)
     devices_read: bool = False
     devices_fresh: bool = False
+    gate_ports: list[GatePort] = field(default_factory=list)
     switches: list[Switch] = field(default_factory=list)
+    port_rates: dict[str, tuple[float | None, float | None]] = field(default_factory=dict)
     switches_read: bool = False
     firmware: Firmware = field(default_factory=lambda: Firmware(None, None, None, False))
     licenses: list[License] = field(default_factory=list)
@@ -165,6 +177,7 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
         self._paths: dict[str, str] = {}
         self._warned: set[str] = set()
         self._counters: dict[str, Counter] = {}
+        self._port_rates = PortRates()
         # For the diagnostics: the shape of every answer (no values) and why a part could not be read.
         self.shapes: dict[str, Any] = {}
         self.errors: dict[str, str] = {}
@@ -209,7 +222,10 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
             self._missing.pop(part, None)
             self.errors.pop(part, None)
             self._warned.discard(part)
-            self.shapes[part] = {"path": path, "results": shape(reply.results), "meta": reply.meta}
+            results = reply.results
+            if part == "port_stats" and isinstance(results, dict):
+                results = list(results.values())  # The keys can be the names you gave your switches.
+            self.shapes[part] = {"path": path, "results": shape(results), "meta": reply.meta}
             self._cache[part] = reply.results
             self._read_at[part] = now
             return True, reply.results
@@ -279,8 +295,11 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
             interfaces,
             data.wans,
         )
-        counters = read_counters(interfaces, data.wans, time.monotonic())
-        data.download, data.upload = speeds(self._counters, counters)
+        at = time.monotonic()
+        counters = read_counters(interfaces, {*data.wans, *gate_port_names(data.networks, interfaces)}, at)
+        internet = {name: counter for name, counter in counters.items() if name in data.wans}
+        data.download, data.upload = speeds(self._counters, internet)
+        data.gate_ports = gate_ports(data.networks, interfaces, data.wans, self._counters, counters)
         if counters:
             self._counters = counters
 
@@ -294,7 +313,9 @@ class NetworkCoordinator(DataUpdateCoordinator[NetworkData]):
             now.timestamp(),
         )
         data.switches_read = read.get("switches", (False,))[0]
-        data.switches = parse_switches(cache.get("switches")) if data.switches_read else []
+        port_stats = cache.get("port_stats") if read.get("port_stats", (False,))[0] else None
+        data.switches = parse_switches(cache.get("switches"), port_stats) if data.switches_read else []
+        data.port_rates = self._port_rates.update(switch_counters(data.switches, at))
         data.firmware = firmware_info(cache.get("firmware"), status_reply.version)
         data.licenses = parse_licenses(cache.get("licenses"))
         data.licenses_read = "licenses" in cache

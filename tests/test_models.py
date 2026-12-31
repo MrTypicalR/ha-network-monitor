@@ -303,6 +303,111 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(port5["devices"], [{"mac": "00:11:22:33:44:55", "name": "PlayStation", "online": False}])
 
 
+    def test_row_network_and_traffic(self) -> None:
+        networks = models.parse_networks(CONFIG)
+        rates = models.PortRates()
+        status = [{**SWITCH_STATUS[0], "port_stats": {}}]
+        first = {"port5": {"rx-bytes": 1_000_000, "tx-bytes": 1_000_000}, "port2": {"rx-bytes": 0, "tx-bytes": 0}}
+        later = {"port5": {"rx-bytes": 1_250_000, "tx-bytes": 3_500_000}, "port2": {"rx-bytes": 2_500_000, "tx-bytes": 250_000}}
+        for at, stats in ((100.0, first), (110.0, later)):
+            switch = models.parse_switches(status, [{"serial": "S124FTEST0000001", "ports": stats}])[0]
+            rates.update(models.switch_counters([switch], at))
+        ports = {port["name"]: port for port in models.switch_row(switch, [], {}, networks, rates.rates)["ports"]}
+        self.assertEqual((ports["port5"]["network_label"], ports["port5"]["vlan_id"]), ("Thuis", None))
+        # To the device is a download; on the cable to the FortiGate it is the other way around.
+        self.assertEqual((ports["port5"]["download"], ports["port5"]["upload"]), (2.0, 0.2))
+        self.assertEqual((ports["port2"]["download"], ports["port2"]["upload"]), (2.0, 0.2))
+        self.assertIsNone(ports["port10"]["download"])
+        self.assertFalse(ports["port2"]["isl"])
+
+    def test_cable_to_another_switch(self) -> None:
+        port = {"interface": "port1", "status": "up", "isl_peer_device_name": "S124FTEST0000002"}
+        switch = models.parse_switches([{"switch-id": "S124FTEST0000001", "status": "Connected", "ports": [port]}])[0]
+        self.assertTrue(switch.ports[0].uplink)
+        self.assertTrue(switch.ports[0].isl)
+
+    def test_port_stats_shapes(self) -> None:
+        stat = {"rx-bytes": 1, "tx-bytes": 2}
+        name = "S124FTEST0000001"
+        for results in (
+            {name: {"port1": stat}},
+            {name: {"ports": {"port1": stat}}},
+            [{"switch_id": name, "ports": {"port1": stat}}],
+            [{"serial": name, "port_stats": [{"interface": "port1", **stat}]}],
+            [{"switch-id": name, "port": "port1", **stat}],
+        ):
+            self.assertEqual(models.parse_port_stats(results)[name]["port1"]["tx-bytes"], 2, results)
+        for results in (None, [], {}, "x", [{"ports": 5}], {name: {"ports": None}}, [{"switch-id": name, "ports": [1, "x"]}]):
+            self.assertEqual(models.parse_port_stats(results), {}, results)
+
+    def test_rates_stay_while_the_counters_stand_still(self) -> None:
+        rates = models.PortRates()
+        counter = models.Counter
+        rates.update({"a/1": counter(0, 0, 0.0)})
+        rates.update({"a/1": counter(1_250_000, 0, 10.0)})
+        self.assertEqual(rates.rates["a/1"], (1.0, 0.0))
+        rates.update({"a/1": counter(1_250_000, 0, 40.0)})
+        self.assertEqual(rates.rates["a/1"], (1.0, 0.0))
+        self.assertEqual(rates.update({}), rates.rates)
+        # The time in between counts too: 60 seconds since the last movement.
+        rates.update({"a/1": counter(8_750_000, 0, 70.0)})
+        self.assertEqual(rates.rates["a/1"], (1.0, 0.0))
+        # Nothing for five minutes is really nothing.
+        rates.update({"a/1": counter(8_750_000, 0, 370.0)})
+        self.assertEqual(rates.rates["a/1"], (0.0, 0.0))
+
+
+class GatePortTest(unittest.TestCase):
+    CONFIG = [
+        {"name": "wan", "alias": "Internet", "role": "wan", "type": "physical"},
+        {"name": "lan2", "role": "lan", "type": "physical"},
+        {"name": "lan1", "role": "lan", "type": "physical"},
+        {"name": "a", "alias": "", "role": "undefined", "type": "physical"},
+        {"name": "modem", "type": "physical"},
+        {"name": "iot", "alias": "IoT", "type": "vlan", "vlanid": 30, "interface": "fortilink"},
+        {"name": "fortilink", "type": "aggregate", "fortilink": "enable", "member": [{"interface-name": "a"}]},
+    ]
+
+    @staticmethod
+    def interfaces(rx: int, tx: int) -> dict:
+        busy = {"link": True, "speed": 1000, "ip": "198.51.100.7", "tx_errors": 0, "rx_errors": 1}
+        return {
+            "wan": {**busy, "rx_bytes": rx, "tx_bytes": tx},
+            "a": {**busy, "rx_bytes": tx, "tx_bytes": rx},
+            "lan1": {"link": False, "speed": 1000},
+            "lan2": {},
+            "modem": {"link": False},
+            "iot": {"link": True},
+            "unknown": {"link": True},
+        }
+
+    def test_ports(self) -> None:
+        networks = models.parse_networks(self.CONFIG)
+        interfaces = self.interfaces(3_500_000, 750_000)
+        names = models.gate_port_names(networks, interfaces)
+        self.assertEqual(names, ["a", "lan1", "lan2", "wan"])
+        before = models.read_counters(self.interfaces(1_000_000, 500_000), names, 100.0)
+        after = models.read_counters(interfaces, names, 110.0)
+        ports = {port.name: port for port in models.gate_ports(networks, interfaces, ["wan"], before, after)}
+        self.assertEqual((ports["wan"].up, ports["wan"].speed, ports["wan"].network_label), (True, 1000, "Internet"))
+        self.assertEqual((ports["wan"].download, ports["wan"].upload, ports["wan"].errors), (2.0, 0.2, 1))
+        # The same traffic on its way to the switch has the same direction.
+        self.assertEqual((ports["a"].download, ports["a"].upload), (2.0, 0.2))
+        self.assertEqual((ports["a"].uplink, ports["a"].network_label), (True, "fortilink"))
+        self.assertEqual((ports["lan1"].up, ports["lan1"].speed, ports["lan1"].download), (False, None, None))
+        self.assertFalse(ports["wan"].uplink)
+
+    def test_no_addresses_in_the_row(self) -> None:
+        networks = models.parse_networks(self.CONFIG)
+        interfaces = self.interfaces(1, 1)
+        row = models.gate_row("FortiGate 40F", models.gate_ports(networks, interfaces, ["wan"], {}, {}))
+        self.assertEqual([port["name"] for port in row["ports"]], ["a", "lan1", "lan2", "wan"])
+        self.assertNotIn("198.51.100.7", str(row))
+
+    def test_without_configuration(self) -> None:
+        self.assertEqual(models.gate_ports({}, self.interfaces(1, 1), ["wan"], {}, {}), [])
+
+
 class MessageTest(unittest.TestCase):
     def test_new_device(self) -> None:
         networks = models.parse_networks(CONFIG)
@@ -324,6 +429,9 @@ class MessageTest(unittest.TestCase):
 
 
 class ShapeTest(unittest.TestCase):
+    def test_serial_numbers_are_left_out(self) -> None:
+        self.assertEqual(models.shape({"S124FTEST0000001": {"transceivers": 1}}), {"<serial>": {"transceivers": "number"}})
+
     def test_no_values_and_masked_keys(self) -> None:
         result = models.shape(
             {"aa:bb:cc:dd:ee:ff": {"ip": "192.0.2.1"}, "list": [{"mac": "x", "n": 1, "b": True}], "e": ""}

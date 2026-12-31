@@ -66,6 +66,7 @@ class FakeFortiGate:
         ]
         self.link = True
         self.rx = 1_000_000
+        self.port_stats: dict[str, int] | None = None
         self.status_error: Exception | None = None
         self.status_code = 200
         self.serve()
@@ -124,6 +125,13 @@ class FakeFortiGate:
                 ],
             },
         )
+        if self.port_stats is None:
+            mock.get(f"{BASE}/monitor/switch-controller/managed-switch/port-stats", status=404, json={"status": "error"})
+        else:
+            mock.get(
+                f"{BASE}/monitor/switch-controller/managed-switch/port-stats",
+                json={**ok, "results": [{"switch_id": SWITCH, "ports": {"port1": self.port_stats}}]},
+            )
         mock.get(f"{BASE}/monitor/user/device/query", json={**ok, "results": self.devices})
         mock.get(f"{BASE}/monitor/system/dhcp", json={**ok, "results": []})
         mock.get(f"{BASE}/monitor/network/arp", json={**ok, "results": []})
@@ -307,6 +315,27 @@ async def test_setup_and_entities(hass: HomeAssistant, fortigate: FakeFortiGate,
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_ports_in_the_overview(hass: HomeAssistant, fortigate: FakeFortiGate, freezer) -> None:
+    """The card gets the ports of the FortiGate and, when FortiOS tells it, the traffic of the switch ports."""
+    fortigate.port_stats = {"rx-bytes": 0, "tx-bytes": 0, "rx-errors": 0, "tx-errors": 0}
+    fortigate.serve()
+    entry = await setup(hass)
+    fortigate.port_stats = {"rx-bytes": 1_000_000, "tx-bytes": 50_000_000, "rx-errors": 0, "tx-errors": 2}
+    fortigate.rx += 50_000_000
+    fortigate.serve()
+    freezer.tick(timedelta(seconds=60))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    data = await hass.services.async_call(DOMAIN, "get_overview", {}, blocking=True, return_response=True)
+    assert data["gate"]["model"] == "FortiGate 40F"
+    assert [port["name"] for port in data["gate"]["ports"]] == ["wan"]
+    assert data["gate"]["ports"][0]["up"] is True
+    assert data["gate"]["ports"][0]["download"] > 6
+    port1 = data["switches"][0]["ports"][0]
+    assert port1["download"] > port1["upload"] > 0
+    assert port1["errors"] == 2
 
 
 async def test_new_device(hass: HomeAssistant, fortigate: FakeFortiGate, freezer) -> None:
